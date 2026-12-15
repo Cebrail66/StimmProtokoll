@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Stimm-Protokoll</title>
+<meta name="claude:search" content="Eine Stimmanalyse-App: Man nimmt ein gehaltenes Aaa auf, die Seite berechnet CPPS und HNR als Maß für behauchte Stimme und zeichnet den Verlauf über die Tage. Mit festen Aufnahmezeiten am Tag, lokalem Speicher und optionaler Cloud-Synchronisierung. Ähnlich einem Stimmlabor oder Voice-Tracker aus der Logopädie.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday, personal health log, calm and exact
+   IDEA a voice-lab readout: one take, two numbers, a running curve like a clinic chart
+   PICTURE the CPPS curve over days, large, HNR as a thinner second strip below on the same time axis
+   COLOUR ice ground, deep ink, hot pink for CPPS, ink-teal for HNR
+   TYPE Space Grotesk 500 display + Inter text
+   LAYOUT laptop: record panel left, charts right; phone: title, record, latest, charts, schedule, list */
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#e3f3f8);--soft:light-dark(#3d5e6b,#9fc2cf);--panel:light-dark(#ffffff,#0c3242);--line:light-dark(#b9d9e4,#1d4a5c);--pink:#ff2e7e;--teal:light-dark(#127a8f,#4cc3d9);--ok:light-dark(#0f7a52,#4fd39a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+h1{font:500 clamp(32px,5vw,46px)/1.05 "Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;margin:0 0 6px}
+h2{font:500 22px/1.2 "Space Grotesk",system-ui,sans-serif;letter-spacing:-.01em;margin:0 0 12px}
+.sub{color:var(--soft);margin:0 0 24px;max-width:62ch}
+.grid{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.grid{grid-template-columns:minmax(0,380px) minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
+.rec{display:flex;flex-direction:column;gap:14px}
+.task{font-size:15px;color:var(--soft)}
+.task b{color:var(--ink);font-weight:600}
+.btn{font:600 16px Inter,sans-serif;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);padding:10px 18px;min-height:44px;cursor:pointer}
+.btn:hover{border-color:var(--ink)}
+.btn:focus-visible,.big:focus-visible{outline:3px solid var(--pink);outline-offset:3px}
+.big{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:72px;border:0;border-radius:18px;background:var(--pink);color:#fff;font:600 20px "Space Grotesk",sans-serif;cursor:pointer}
+.big:active{transform:scale(.98)}
+.big[disabled]{opacity:.7;cursor:default}
+.dot{width:16px;height:16px;border-radius:50%;background:#fff}
+.recording .dot{animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.3}}
+@media(prefers-reduced-motion:reduce){.recording .dot{animation:none}}
+.meter{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--pink);transition:width .08s}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.link{background:none;border:0;color:var(--teal);font:500 15px Inter,sans-serif;text-decoration:underline;cursor:pointer;padding:6px 0}
+.msg{font-size:15px;color:var(--soft);min-height:1.5em}
+.msg.err{color:var(--pink)}
+.latest{display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5em,1fr));gap:14px;border-top:1px solid var(--line);padding-top:14px}
+.k{font-size:13px;color:var(--soft)}
+.v{font:500 clamp(30px,4vw,40px)/1 "Space Grotesk",sans-serif;letter-spacing:-.02em;white-space:nowrap}
+.v small{font:500 15px Inter,sans-serif;color:var(--soft);margin-left:3px}
+.d{font-size:13px;white-space:nowrap}
+.up{color:var(--ok)}.down{color:var(--pink)}
+.charts{display:flex;flex-direction:column;gap:6px}
+.chead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.seg{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.seg button{border:0;background:none;color:var(--ink);font:500 14px Inter,sans-serif;padding:8px 14px;min-height:40px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.fig{position:relative;min-height:240px}
+.fig.small{min-height:170px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px Inter,sans-serif;fill:var(--soft);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.lab{font-size:14px;font-weight:600}
+.sample{font-size:13px;background:color-mix(in srgb,var(--pink) 14%,transparent);border-radius:8px;padding:6px 10px}
+.lower{display:grid;gap:20px;grid-template-columns:minmax(0,1fr);margin-top:20px}
+@media(min-width:900px){.lower{grid-template-columns:minmax(0,380px) minmax(0,1fr)}}
+.slots{display:flex;flex-direction:column;gap:8px}
+.slot{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.slot .t{font:500 22px "Space Grotesk",sans-serif;white-space:nowrap}
+.st{font-size:14px;color:var(--soft)}
+.st.done{color:var(--ok)}.st.due{color:var(--pink);font-weight:600}
+.x{background:none;border:0;color:var(--soft);font-size:20px;cursor:pointer;min-width:44px;min-height:44px}
+input[type=time]{font:16px Inter,sans-serif;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-weight:500;color:var(--soft);font-size:13px}
+td.n{font-variant-numeric:tabular-nums;text-align:right}th.n{text-align:right}
+.sync{display:flex;gap:12px;align-items:flex-start;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.sync input{width:22px;height:22px;margin-top:2px;accent-color:var(--pink)}
+.foot{font-size:13px;color:var(--soft);margin-top:24px;max-width:70ch}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
+[hidden]{display:none!important}
+body{padding-top:env(safe-area-inset-top,0px)}
+</style>
+
+<div class="wrap">
+  <h1>Stimm-Protokoll</h1>
+  <p class="sub">Ein gehaltenes „Aaa“, zwei Werte für die Klarheit deiner Stimme, Tag für Tag. Höher heißt jeweils: klarer, weniger Hauch.</p>
+
+  <div class="grid">
+    <section class="panel rec" aria-labelledby="h-rec">
+      <h2 id="h-rec">Neue Aufnahme</h2>
+      <p class="task">Tippe auf Aufnehmen und halte <b>„Aaa“ etwa 5 Sekunden</b> in normaler Lautstärke. Die Aufnahme stoppt von selbst. Handy immer gleich halten, etwa 20 cm vor dem Mund.</p>
+      <button class="big" id="recBtn" type="button"><span class="dot"></span><span id="recLabel">Aufnehmen</span></button>
+      <div class="meter" aria-hidden="true"><i id="lvl"></i></div>
+      <input type="file" id="file" accept="audio/*" capture hidden>
+      <input type="file" id="file2" accept="audio/*,.m4a,.mp3,.wav,.ogg,.aac,.3gp" hidden>
+      <div class="row">
+        <label class="link" for="file2" tabindex="0">Vorhandene Aufnahme wählen</label>
+        <button class="link" id="playBtn" type="button" hidden>Anhören</button>
+      </div>
+      <p class="msg" id="msg" role="status"></p>
+      <div class="latest" id="latest"></div>
+    </section>
+
+    <section class="panel charts" aria-labelledby="h-ch">
+      <div class="chead">
+        <h2 id="h-ch">Verlauf</h2>
+        <div class="seg" role="group" aria-label="Zeitraum">
+          <button type="button" data-r="7" aria-pressed="false">7 Tage</button>
+          <button type="button" data-r="30" aria-pressed="true">30 Tage</button>
+          <button type="button" data-r="0" aria-pressed="false">Alle</button>
+        </div>
+      </div>
+      <p class="sample" id="sampleNote" hidden>Beispieldaten. Sie verschwinden mit deiner ersten eigenen Aufnahme.</p>
+      <div class="lab" style="color:var(--pink)">CPPS in dB · Klarheit der Stimme</div>
+      <div class="fig" id="figC"></div>
+      <div class="lab" style="color:var(--teal)">HNR in dB · Klang im Verhältnis zum Rauschen</div>
+      <div class="fig small" id="figH"></div>
+    </section>
+  </div>
+
+  <div class="lower">
+    <section class="panel" aria-labelledby="h-plan">
+      <h2 id="h-plan">Heute</h2>
+      <p class="k" style="margin:-6px 0 8px">Zu jeder Zeit erinnert dich das Handy mit einer Benachrichtigung.</p>
+      <div class="slots" id="slots"></div>
+      <div class="row" style="margin-top:12px">
+        <label for="newTime" class="k">Zeit hinzufügen</label>
+        <input type="time" id="newTime" value="16:00">
+        <button class="btn" id="addTime" type="button">Hinzufügen</button>
+      </div>
+      <div class="sync" hidden>
+        <input type="checkbox" id="syncBox">
+        <label for="syncBox"><b>Cloud-Synchronisierung</b><br><span class="k" id="syncState">Aus. Messungen bleiben nur auf diesem Gerät.</span></label>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="h-list">
+      <h2 id="h-list">Messungen</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>Zeitpunkt</th><th>Slot</th><th class="n">CPPS</th><th class="n">HNR</th><th class="n">F0</th><th></th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table></div>
+    </section>
+  </div>
+
+  <p class="foot">Alle Daten bleiben auf diesem Handy. Die Werte werden direkt auf dem Gerät aus der Aufnahme berechnet und sind nur mit deinen eigenen Messungen vergleichbar (gleiches Handy, gleicher Abstand, gleiche Aufgabe). Sie ersetzen keine Messung in der Logopädie-Praxis, zeigen aber deinen Trend.</p>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const LS='stimmlog.v1',LSS='stimmlog.settings.v1';
+let data={},settings={times:['08:00','13:00','19:00'],sync:false},range=30,lastUrl=null;
+try{data=JSON.parse(localStorage.getItem(LS)||'{}')||{}}catch(e){}
+try{Object.assign(settings,JSON.parse(localStorage.getItem(LSS)||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem(LS,JSON.stringify(data))}catch(e){}};
+const saveS=()=>{try{localStorage.setItem(LSS,JSON.stringify(settings))}catch(e){}try{window.Android&&window.Android.setReminders(JSON.stringify(settings.times))}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(v,d=1)=>Number.isFinite(v)?v.toFixed(d).replace('.',','):'–';
+const pad=n=>String(n).padStart(2,'0');
+const mins=s=>{const[h,m]=s.split(':').map(Number);return h*60+m};
+
+/* ---------- signal analysis ---------- */
+function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]]}}
+  for(let len=2;len<=n;len<<=1){const a=-2*Math.PI/len,wr=Math.cos(a),wi=Math.sin(a);for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let k=0;k<len/2;k++){const p=i+k,q=p+len/2,tr=re[q]*cr-im[q]*ci,ti=re[q]*ci+im[q]*cr;re[q]=re[p]-tr;im[q]=im[p]-ti;re[p]+=tr;im[p]+=ti;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t}}}}
+const median=a=>{const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length?(s.length%2?s[m]:(s[m-1]+s[m])/2):NaN};
+function analyze(buf){
+  const sr=buf.sampleRate;let x=buf.getChannelData(0);
+  if(buf.numberOfChannels>1){const y=buf.getChannelData(1);x=x.map((v,i)=>(v+y[i])/2)}
+  let N=1;while(N<0.04*sr)N<<=1;const hop=Math.round(0.01*sr),M=2*N;
+  const ham=new Float32Array(N).map((_,i)=>0.54-0.46*Math.cos(2*Math.PI*i/(N-1)));
+  // window autocorrelation for HNR normalisation
+  let wr=new Float64Array(M),wi=new Float64Array(M);ham.forEach((v,i)=>wr[i]=v);fft(wr,wi);
+  for(let i=0;i<M;i++){wr[i]=wr[i]*wr[i]+wi[i]*wi[i];wi[i]=0}fft(wr,wi);const wac=wr.map(v=>v/wr[0]);
+  const rms=[];for(let s=0;s+N<=x.length;s+=hop){let e=0;for(let i=0;i<N;i++)e+=x[s+i]*x[s+i];rms.push(Math.sqrt(e/N))}
+  const mx=Math.max(...rms,0);if(mx<1e-4)throw new Error('Kaum Signal. Bitte lauter oder näher am Handy.');
+  const lagMin=Math.floor(sr/400),lagMax=Math.ceil(sr/60),qMin=Math.floor(sr/330),qMax=Math.min(Math.ceil(sr/60),N/2-1),qReg=Math.round(0.001*sr);
+  const frames=[];
+  rms.forEach((r,f)=>{if(r<mx*0.2)return;const s=f*hop;
+    const re=new Float64Array(M),im=new Float64Array(M);let mean=0;for(let i=0;i<N;i++)mean+=x[s+i];mean/=N;
+    for(let i=0;i<N;i++)re[i]=(x[s+i]-mean)*ham[i];
+    const sre=re.slice(0,N),sim=new Float64Array(N);
+    fft(re,im);for(let i=0;i<M;i++){re[i]=re[i]*re[i]+im[i]*im[i];im[i]=0}fft(re,im);
+    let best=0,bl=0;for(let l=lagMin;l<=Math.min(lagMax,N-1);l++){const v=re[l]/re[0]/wac[l];if(v>best&&re[l]>re[l-1]&&re[l]>=re[l+1]){best=v;bl=l}}
+    if(best<0.3)return;
+    fft(sre,sim);const lp=new Float64Array(N);for(let i=0;i<N;i++)lp[i]=10*Math.log10(sre[i]*sre[i]+sim[i]*sim[i]+1e-12);
+    const ci=new Float64Array(N);fft(lp,ci);const cep=new Float64Array(N/2);for(let q=0;q<N/2;q++)cep[q]=20*Math.log10(Math.hypot(lp[q],ci[q])/N+1e-12);
+    frames.push({f,r:Math.min(best,0.9999),f0:sr/bl,cep})});
+  if(frames.length*0.01<1)throw new Error('Zu wenig gehaltener Ton erkannt. Bitte ein ruhiges „Aaa“ von mindestens 3 Sekunden.');
+  const cut=Math.min(30,Math.floor(frames.length*0.1)),fr=frames.slice(cut,frames.length-cut);
+  // CPPS: smooth over 7 frames in time and 3 bins in quefrency
+  const cpp=[];
+  for(let i=3;i<fr.length-3;i++){const sm=new Float64Array(N/2);for(let j=i-3;j<=i+3;j++)for(let q=0;q<N/2;q++)sm[q]+=fr[j].cep[q]/7;
+    const c=sm.map((v,q)=>q>0&&q<N/2-1?(sm[q-1]+v+sm[q+1])/3:v);
+    let n=0,sx=0,sy=0,sxx=0,sxy=0;for(let q=qReg;q<=qMax;q++){const t=q/sr;n++;sx+=t;sy+=c[q];sxx+=t*t;sxy+=t*c[q]}
+    const b=(n*sxy-sx*sy)/(n*sxx-sx*sx),a=(sy-b*sx)/n;
+    let pk=-1e9,pq=qMin;for(let q=qMin;q<=qMax;q++)if(c[q]>pk){pk=c[q];pq=q}
+    cpp.push(pk-(a+b*pq/sr))}
+  return{cpps:median(cpp),hnr:median(fr.map(o=>10*Math.log10(o.r/(1-o.r)))),f0:median(fr.map(o=>o.f0)),dur:frames.length*0.01};
+}
+async function handleBlob(blob){
+  $('msg').className='msg';$('msg').textContent='Werte werden berechnet …';
+  try{
+    if(lastUrl)URL.revokeObjectURL(lastUrl);lastUrl=URL.createObjectURL(blob);$('playBtn').hidden=false;
+    const ac=new(window.AudioContext||window.webkitAudioContext)();const buf=await ac.decodeAudioData(await blob.arrayBuffer());ac.close();
+    const r=analyze(buf);const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+    const m={id,t:Date.now(),cpps:+r.cpps.toFixed(2),hnr:+r.hnr.toFixed(2),f0:Math.round(r.f0),dur:+r.dur.toFixed(1)};
+    data[id]=m;save();pushRemote(m);render();
+    $('msg').textContent=`Gespeichert. ${fmt(r.dur)} s gehaltener Ton ausgewertet.`;
+  }catch(e){$('msg').className='msg err';$('msg').textContent=e.message&&/[a-zäöü]/i.test(e.message)&&!/decode|Unable/i.test(e.message)?e.message:'Die Datei konnte nicht gelesen werden. Versuche eine Aufnahme im Format m4a, mp3, ogg oder wav (in der Rekorder-App einstellbar).'}
+}
+
+/* ---------- recording ---------- */
+let recording=false;const legacyRec=async()=>{
+  if(recording)return;
+  let stream;
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
+  catch(e){$('msg').className='msg';$('msg').className='msg err';$('msg').textContent='Kein Mikrofonzugriff. Bitte in den Android-Einstellungen unter Apps → Stimm-Protokoll → Berechtigungen das Mikrofon erlauben.';return}
+  recording=true;const btn=$('recBtn');btn.classList.add('recording');btn.disabled=true;
+  const ac=new AudioContext(),an=ac.createAnalyser();ac.createMediaStreamSource(stream).connect(an);const buf=new Float32Array(an.fftSize);
+  const rec=new MediaRecorder(stream),chunks=[];rec.ondataavailable=e=>chunks.push(e.data);
+  let left=5;$('recLabel').textContent='Aaa … 5';rec.start();
+  const meter=setInterval(()=>{an.getFloatTimeDomainData(buf);let e=0;for(const v of buf)e+=v*v;$('lvl').style.width=Math.min(100,Math.sqrt(e/buf.length)*400)+'%'},60);
+  const tick=setInterval(()=>{left--;$('recLabel').textContent=left>0?'Aaa … '+left:'Fertig';if(left<=0){clearInterval(tick);rec.stop()}},1000);
+  rec.onstop=()=>{clearInterval(meter);$('lvl').style.width='0';stream.getTracks().forEach(t=>t.stop());ac.close();recording=false;btn.classList.remove('recording');btn.disabled=false;$('recLabel').textContent='Aufnehmen';handleBlob(new Blob(chunks,{type:rec.mimeType}))};
+};
+const onPick=e=>{const f=e.target.files[0];if(f)handleBlob(f);e.target.value=''};
+$('file').onchange=onPick;$('file2').onchange=onPick;
+$('recBtn').onclick=legacyRec;
+$('playBtn').onclick=()=>{if(lastUrl)new Audio(lastUrl).play().catch(()=>{})};
+
+/* ---------- schedule ---------- */
+const slotOf=t=>{const d=new Date(t),mm=d.getHours()*60+d.getMinutes();let best=null,bd=1e9;for(const s of settings.times){const dd=Math.abs(mins(s)-mm);if(dd<bd){bd=dd;best=s}}return best||'–'};
+const sameDay=(a,b)=>a.toDateString()===b.toDateString();
+function renderSlots(list){
+  const now=new Date(),nm=now.getHours()*60+now.getMinutes(),today=list.filter(m=>sameDay(new Date(m.t),now));
+  const times=[...settings.times].sort();let nextMarked=false;
+  $('slots').innerHTML=times.map(s=>{const hit=today.find(m=>slotOf(m.t)===s);let st,cls;
+    if(hit){st='Erledigt · CPPS '+fmt(hit.cpps);cls='done'}
+    else if(mins(s)<=nm&&!nextMarked&&nm-mins(s)<180){st='Jetzt fällig';cls='due';nextMarked=true}
+    else if(mins(s)<nm){st='Verpasst';cls=''}else{st=nextMarked?'Später':'Als Nächstes';cls='';nextMarked=true}
+    return`<div class="slot"><span class="t">${esc(s)}</span><span class="st ${cls}">${esc(st)}</span><button class="x" type="button" data-del="${esc(s)}" aria-label="${esc(s)} entfernen">×</button></div>`}).join('')||'<p class="k">Keine Zeiten festgelegt.</p>';
+}
+$('slots').onclick=e=>{const s=e.target.closest('[data-del]')?.dataset.del;if(s){settings.times=settings.times.filter(x=>x!==s);saveS();render()}};
+$('addTime').onclick=()=>{const v=$('newTime').value;if(v&&!settings.times.includes(v)){settings.times.push(v);settings.times.sort();saveS();render()}};
+
+/* ---------- sample data when empty ---------- */
+function sample(){let s=7;const rnd=()=>(s=s*16807%2147483647)/2147483647;const out=[];const d0=new Date();d0.setHours(0,0,0,0);
+  for(let d=20;d>=1;d--)for(const [h,base] of [[8,-1.2],[13,0.4],[19,-0.3]]){const t=d0.getTime()-d*864e5+h*36e5+rnd()*25*6e4;const trend=(20-d)*0.09;
+    out.push({id:'s'+d+h,t,cpps:+(11.2+trend+base+rnd()*1.6).toFixed(2),hnr:+(13.5+trend*1.1+base*1.2+rnd()*2).toFixed(2),f0:Math.round(118+rnd()*12),sample:true})}return out}
+
+/* ---------- charts ---------- */
+function chart(el,list,key,color){
+  const draw=()=>{const W=el.clientWidth,H=el.clientHeight,L=40,R=58,T=14,B=28;
+    if(!list.length){el.innerHTML='';return}
+    const t0=range?Date.now()-range*864e5:Math.min(...list.map(m=>m.t)),t1=Date.now();
+    const pts=list.filter(m=>m.t>=t0);if(!pts.length){el.innerHTML=`<svg><text x="${W/2}" y="${H/2}" text-anchor="middle">Keine Messungen in diesem Zeitraum</text></svg>`;return}
+    let lo=Math.min(...pts.map(m=>m[key])),hi=Math.max(...pts.map(m=>m[key]));const pd=Math.max(1,(hi-lo)*0.15);lo=Math.floor(lo-pd);hi=Math.ceil(hi+pd);
+    const X=t=>L+(t-t0)/(t1-t0||1)*(W-L-R),Y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
+    const step=Math.max(1,Math.ceil((hi-lo)/4));let g='';
+    for(let v=lo;v<=hi;v+=step)g+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-8}" y="${Y(v)+4}" text-anchor="end">${v}</text>`;
+    const days={};pts.forEach(m=>{const d=new Date(m.t);d.setHours(12,0,0,0);(days[d.getTime()]??=[]).push(m[key])});
+    const dk=Object.keys(days).map(Number).sort((a,b)=>a-b),avg=dk.map(k=>[k,days[k].reduce((a,b)=>a+b,0)/days[k].length]);
+    const nT=W<520?3:5,span=t1-t0;for(let i=0;i<=nT;i++){const t=t0+span*i/nT,d=new Date(t);g+=`<text x="${X(t)}" y="${H-8}" text-anchor="${i===0?'start':i===nT?'end':'middle'}">${d.getDate()}.${d.getMonth()+1}.</text>`}
+    const path=avg.map(([k,v],i)=>(i?'L':'M')+X(k).toFixed(1)+' '+Y(v).toFixed(1)).join('');
+    const dots=pts.map(m=>`<circle cx="${X(m.t).toFixed(1)}" cy="${Y(m[key]).toFixed(1)}" r="3" fill="${color}" opacity=".35"/>`).join('');
+    const last=pts[pts.length-1];
+    el.innerHTML=`<svg role="img" aria-label="Verlauf ${key}">${g}${dots}<path d="${path}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/><circle cx="${X(last.t)}" cy="${Y(last[key])}" r="5.5" fill="${color}"/><text x="${X(last.t)+9}" y="${Y(last[key])+5}" style="fill:${color};font-weight:600">${fmt(last[key])}</text></svg>`};
+  (el._ro??=new ResizeObserver(()=>el._draw()));el._draw=draw;el._ro.observe(el);draw();
+}
+document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{range=+b.dataset.r;document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
+
+/* ---------- render ---------- */
+function render(){
+  const real=Object.values(data).sort((a,b)=>a.t-b.t),list=real.length?real:sample();
+  $('sampleNote').hidden=!!real.length;
+  chart($('figC'),list,'cpps','var(--pink)');chart($('figH'),list,'hnr','var(--teal)');
+  renderSlots(real);
+  const last=list[list.length-1],prev=list.filter(m=>m!==last&&m.t>last.t-7*864e5);
+  const delta=k=>{if(!prev.length)return'';const a=prev.reduce((s,m)=>s+m[k],0)/prev.length,d=last[k]-a;return`<div class="d ${d>=0?'up':'down'}">${d>=0?'▲':'▼'} ${fmt(Math.abs(d))} zum 7-Tage-Schnitt</div>`};
+  const when=new Date(last.t);
+  $('latest').innerHTML=`<div><div class="k">CPPS</div><div class="v" style="color:var(--pink)">${fmt(last.cpps)}<small>dB</small></div>${delta('cpps')}</div><div><div class="k">HNR</div><div class="v" style="color:var(--teal)">${fmt(last.hnr)}<small>dB</small></div>${delta('hnr')}</div><div><div class="k">Grundton</div><div class="v">${esc(last.f0)}<small>Hz</small></div><div class="d k">${last.sample?'Beispiel':'Letzte: '+pad(when.getHours())+':'+pad(when.getMinutes())}</div></div>`;
+  $('tbody').innerHTML=real.length?[...real].reverse().map(m=>{const d=new Date(m.t);return`<tr><td>${d.getDate()}.${d.getMonth()+1}. ${pad(d.getHours())}:${pad(d.getMinutes())}</td><td>${esc(slotOf(m.t))}</td><td class="n">${fmt(m.cpps)}</td><td class="n">${fmt(m.hnr)}</td><td class="n">${esc(m.f0)}</td><td><button class="x" type="button" data-rm="${esc(m.id)}" aria-label="Messung löschen">×</button></td></tr>`}).join(''):'<tr><td colspan="6" class="k">Noch keine eigenen Messungen.</td></tr>';
+  $('syncBox').checked=!!settings.sync;
+}
+let pendingRm=null;
+$('tbody').onclick=e=>{const b=e.target.closest('[data-rm]');if(!b)return;const id=b.dataset.rm;
+  if(pendingRm!==id){pendingRm=id;b.textContent='Löschen?';b.style.fontSize='14px';return}
+  delete data[id];save();delRemote(id);pendingRm=null;render()};
+
+/* ---------- cloud sync (db) ---------- */
+let coll=null,unsub=null;
+const setSync=t=>$('syncState').textContent=t;
+async function startSync(){
+  if(!window.claude?.use){setSync('In dieser Ansicht nicht verfügbar.');return}
+  setSync('Verbinde …');
+  const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);const uid=await user?.id();
+  if(!db||!uid){setSync('Nicht verfügbar. Bitte bei Claude angemeldet öffnen.');return}
+  coll=db.collection('data/users/'+uid+'/messungen');let pushed=false;
+  const timer=setTimeout(()=>setSync('Keine Verbindung. Messungen bleiben lokal gespeichert.'),10000);
+  unsub=coll.onSnapshot(snap=>{clearTimeout(timer);
+    snap.docChanges().forEach(c=>{const m=c.doc.data();if(c.type==='removed'){if(!snap.metadata.fromCache)delete data[c.doc.id]}else if(m&&typeof m.t==='number')data[c.doc.id]={...m,id:c.doc.id}});
+    if(!snap.metadata.fromCache&&!pushed){pushed=true;const remote=new Set(snap.docs.map(d=>d.id));Object.values(data).forEach(m=>{if(!remote.has(m.id))pushRemote(m)})}
+    save();render();setSync(`An. ${snap.size} Messungen in deinem Claude-Konto, auf allen Geräten gleich.`)},
+    e=>{clearTimeout(timer);setSync('Synchronisierung fehlgeschlagen ('+e.code+'). Lokal bleibt alles erhalten.')});
+}
+function pushRemote(m){if(settings.sync&&coll){const{id,...body}=m;coll.doc(id).set(body).catch(()=>{})}}
+function delRemote(id){if(settings.sync&&coll)coll.doc(id).delete().catch(()=>{})}
+$('syncBox').onchange=e=>{settings.sync=e.target.checked;saveS();if(settings.sync)startSync();else{unsub?.();unsub=null;coll=null;setSync('Aus. Messungen bleiben nur auf diesem Gerät.')}};
+
+render();saveS();
+setInterval(()=>renderSlots(Object.values(data)),60000);
+}
+</script>
+
+</html>

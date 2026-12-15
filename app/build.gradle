@@ -1,0 +1,37 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'de.stimmprotokoll'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'de.stimmprotokoll'
+        minSdk 26
+        targetSdk 34
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
+        versionName "1.0.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
+    }
+
+    signingConfigs {
+        // Fixed key so every new build installs as an update over the old one
+        fixed {
+            storeFile file('stimm.keystore')
+            storePassword 'stimmprotokoll'
+            keyAlias 'stimm'
+            keyPassword 'stimmprotokoll'
+        }
+    }
+
+    buildTypes {
+        debug { signingConfig signingConfigs.fixed }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.fixed
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
