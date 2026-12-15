@@ -88,7 +88,7 @@ body{padding-top:env(safe-area-inset-top,0px)}
   <div class="grid">
     <section class="panel rec" aria-labelledby="h-rec">
       <h2 id="h-rec">Neue Aufnahme</h2>
-      <p class="task">Tippe auf Aufnehmen und halte <b>„Aaa“ etwa 5 Sekunden</b> in normaler Lautstärke. Die Aufnahme stoppt von selbst. Handy immer gleich halten, etwa 20 cm vor dem Mund.</p>
+      <p class="task">Tippe auf Aufnehmen und halte <b>„Aaa“ mindestens 4 Sekunden</b> in normaler Lautstärke. Die Aufnahme stoppt nach 6 Sekunden von selbst. Handy immer gleich halten, etwa 20 cm vor dem Mund.</p>
       <button class="big" id="recBtn" type="button"><span class="dot"></span><span id="recLabel">Aufnehmen</span></button>
       <div class="meter" aria-hidden="true"><i id="lvl"></i></div>
       <input type="file" id="file" accept="audio/*" capture hidden>
@@ -112,6 +112,7 @@ body{padding-top:env(safe-area-inset-top,0px)}
       </div>
       <p class="sample" id="sampleNote" hidden>Beispieldaten. Sie verschwinden mit deiner ersten eigenen Aufnahme.</p>
       <div class="lab" style="color:var(--pink)">CPPS in dB · Klarheit der Stimme</div>
+      <p class="k" style="margin:0">Gestrichelt: Grenzwert für gehaltenes /a/ aus Murton u. a. 2020. Darunter liegen meist Stimmstörungen.</p>
       <div class="fig" id="figC"></div>
       <div class="lab" style="color:var(--teal)">HNR in dB · Klang im Verhältnis zum Rauschen</div>
       <div class="fig small" id="figH"></div>
@@ -143,9 +144,10 @@ body{padding-top:env(safe-area-inset-top,0px)}
     </section>
   </div>
 
-  <p class="foot">Alle Daten bleiben auf diesem Handy. Die Werte werden direkt auf dem Gerät aus der Aufnahme berechnet und sind nur mit deinen eigenen Messungen vergleichbar (gleiches Handy, gleicher Abstand, gleiche Aufgabe). Sie ersetzen keine Messung in der Logopädie-Praxis, zeigen aber deinen Trend.</p>
+  <p class="foot">Alle Daten bleiben auf diesem Handy. CPPS und HNR werden wie in Praat berechnet, mit den Einstellungen aus der Studie von Murton, Hillman und Mehta (2020): CPPS mit „To PowerCepstrogram“ (60 Hz, 2 ms, 5000 Hz, 50 Hz) und „Get CPPS“ (0,01 s, 0,001 s, 60–330 Hz, Straight, Robust), HNR mit „To Harmonicity (cc)“ (0,01 s, 75 Hz, 0,1, 1,0). Ausgewertet werden die mittleren bis zu 3 Sekunden des gehaltenen „Aaa“. Die App ersetzt keine Untersuchung in der Logopädie, zeigt aber deinen Verlauf. Gesunde Stimmen erreichen beim HNR meist um 20 dB.</p>
 </div>
 
+<script src="praat-voice.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -160,54 +162,25 @@ const fmt=(v,d=1)=>Number.isFinite(v)?v.toFixed(d).replace('.',','):'–';
 const pad=n=>String(n).padStart(2,'0');
 const mins=s=>{const[h,m]=s.split(':').map(Number);return h*60+m};
 
-/* ---------- signal analysis ---------- */
-function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]]}}
-  for(let len=2;len<=n;len<<=1){const a=-2*Math.PI/len,wr=Math.cos(a),wi=Math.sin(a);for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let k=0;k<len/2;k++){const p=i+k,q=p+len/2,tr=re[q]*cr-im[q]*ci,ti=re[q]*ci+im[q]*cr;re[q]=re[p]-tr;im[q]=im[p]-ti;re[p]+=tr;im[p]+=ti;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t}}}}
-const median=a=>{const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length?(s.length%2?s[m]:(s[m-1]+s[m])/2):NaN};
-function analyze(buf){
-  const sr=buf.sampleRate;let x=buf.getChannelData(0);
-  if(buf.numberOfChannels>1){const y=buf.getChannelData(1);x=x.map((v,i)=>(v+y[i])/2)}
-  let N=1;while(N<0.04*sr)N<<=1;const hop=Math.round(0.01*sr),M=2*N;
-  const ham=new Float32Array(N).map((_,i)=>0.54-0.46*Math.cos(2*Math.PI*i/(N-1)));
-  // window autocorrelation for HNR normalisation
-  let wr=new Float64Array(M),wi=new Float64Array(M);ham.forEach((v,i)=>wr[i]=v);fft(wr,wi);
-  for(let i=0;i<M;i++){wr[i]=wr[i]*wr[i]+wi[i]*wi[i];wi[i]=0}fft(wr,wi);const wac=wr.map(v=>v/wr[0]);
-  const rms=[];for(let s=0;s+N<=x.length;s+=hop){let e=0;for(let i=0;i<N;i++)e+=x[s+i]*x[s+i];rms.push(Math.sqrt(e/N))}
-  const mx=Math.max(...rms,0);if(mx<1e-4)throw new Error('Kaum Signal. Bitte lauter oder näher am Handy.');
-  const lagMin=Math.floor(sr/400),lagMax=Math.ceil(sr/60),qMin=Math.floor(sr/330),qMax=Math.min(Math.ceil(sr/60),N/2-1),qReg=Math.round(0.001*sr);
-  const frames=[];
-  rms.forEach((r,f)=>{if(r<mx*0.2)return;const s=f*hop;
-    const re=new Float64Array(M),im=new Float64Array(M);let mean=0;for(let i=0;i<N;i++)mean+=x[s+i];mean/=N;
-    for(let i=0;i<N;i++)re[i]=(x[s+i]-mean)*ham[i];
-    const sre=re.slice(0,N),sim=new Float64Array(N);
-    fft(re,im);for(let i=0;i<M;i++){re[i]=re[i]*re[i]+im[i]*im[i];im[i]=0}fft(re,im);
-    let best=0,bl=0;for(let l=lagMin;l<=Math.min(lagMax,N-1);l++){const v=re[l]/re[0]/wac[l];if(v>best&&re[l]>re[l-1]&&re[l]>=re[l+1]){best=v;bl=l}}
-    if(best<0.3)return;
-    fft(sre,sim);const lp=new Float64Array(N);for(let i=0;i<N;i++)lp[i]=10*Math.log10(sre[i]*sre[i]+sim[i]*sim[i]+1e-12);
-    const ci=new Float64Array(N);fft(lp,ci);const cep=new Float64Array(N/2);for(let q=0;q<N/2;q++)cep[q]=20*Math.log10(Math.hypot(lp[q],ci[q])/N+1e-12);
-    frames.push({f,r:Math.min(best,0.9999),f0:sr/bl,cep})});
-  if(frames.length*0.01<1)throw new Error('Zu wenig gehaltener Ton erkannt. Bitte ein ruhiges „Aaa“ von mindestens 3 Sekunden.');
-  const cut=Math.min(30,Math.floor(frames.length*0.1)),fr=frames.slice(cut,frames.length-cut);
-  // CPPS: smooth over 7 frames in time and 3 bins in quefrency
-  const cpp=[];
-  for(let i=3;i<fr.length-3;i++){const sm=new Float64Array(N/2);for(let j=i-3;j<=i+3;j++)for(let q=0;q<N/2;q++)sm[q]+=fr[j].cep[q]/7;
-    const c=sm.map((v,q)=>q>0&&q<N/2-1?(sm[q-1]+v+sm[q+1])/3:v);
-    let n=0,sx=0,sy=0,sxx=0,sxy=0;for(let q=qReg;q<=qMax;q++){const t=q/sr;n++;sx+=t;sy+=c[q];sxx+=t*t;sxy+=t*c[q]}
-    const b=(n*sxy-sx*sy)/(n*sxx-sx*sx),a=(sy-b*sx)/n;
-    let pk=-1e9,pq=qMin;for(let q=qMin;q<=qMax;q++)if(c[q]>pk){pk=c[q];pq=q}
-    cpp.push(pk-(a+b*pq/sr))}
-  return{cpps:median(cpp),hnr:median(fr.map(o=>10*Math.log10(o.r/(1-o.r)))),f0:median(fr.map(o=>o.f0)),dur:frames.length*0.01};
-}
+/* ---------- signal analysis: Praat port in praat-voice.js ---------- */
 async function handleBlob(blob){
-  $('msg').className='msg';$('msg').textContent='Werte werden berechnet …';
+  $('msg').className='msg';$('msg').textContent='Werte werden wie in Praat berechnet …';
   try{
     if(lastUrl)URL.revokeObjectURL(lastUrl);lastUrl=URL.createObjectURL(blob);$('playBtn').hidden=false;
     const ac=new(window.AudioContext||window.webkitAudioContext)();const buf=await ac.decodeAudioData(await blob.arrayBuffer());ac.close();
-    const r=analyze(buf);const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-    const m={id,t:Date.now(),cpps:+r.cpps.toFixed(2),hnr:+r.hnr.toFixed(2),f0:Math.round(r.f0),dur:+r.dur.toFixed(1)};
+    let x=buf.getChannelData(0);
+    if(buf.numberOfChannels>1){const y=buf.getChannelData(1);x=x.map((v,i)=>(v+y[i])/2)}
+    await new Promise(r=>setTimeout(r,30)); // let the message paint before the heavy work
+    const r=PraatVoice.analyzeVowel(x,buf.sampleRate);
+    const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+    const m={id,t:Date.now(),cpps:+r.cpps.toFixed(2),hnr:+r.hnr.toFixed(2),f0:Math.round(r.f0),dur:+r.duration.toFixed(1),algo:'praat6040'};
     data[id]=m;save();pushRemote(m);render();
-    $('msg').textContent=`Gespeichert. ${fmt(r.dur)} s gehaltener Ton ausgewertet.`;
-  }catch(e){$('msg').className='msg err';$('msg').textContent=e.message&&/[a-zäöü]/i.test(e.message)&&!/decode|Unable/i.test(e.message)?e.message:'Die Datei konnte nicht gelesen werden. Versuche eine Aufnahme im Format m4a, mp3, ogg oder wav (in der Rekorder-App einstellbar).'}
+    $('msg').textContent=`Gespeichert. ${fmt(r.duration)} s gehaltenes „Aaa“ ausgewertet.`+(r.clipped?' Achtung: Die Aufnahme war übersteuert, halte das Handy etwas weiter weg.':r.peak<0.05?' Die Aufnahme war sehr leise, halte das Handy etwas näher.':'');
+  }catch(e){
+    $('msg').className='msg err';
+    $('msg').textContent=e.message==='quiet'?'Kaum Signal. Bitte lauter oder näher am Handy.':e.message==='short'?'Zu wenig gehaltener Ton erkannt. Bitte ein ruhiges „Aaa“ von mindestens 3 Sekunden.':
+      /decode|Unable|EncodingError/i.test(e.message||e.name||'')?'Die Datei konnte nicht gelesen werden. Versuche eine Aufnahme im Format m4a, mp3, ogg oder wav.':'Die Auswertung hat nicht geklappt: '+(e.message||e);
+  }
 }
 
 /* ---------- recording ---------- */
@@ -219,7 +192,7 @@ let recording=false;const legacyRec=async()=>{
   recording=true;const btn=$('recBtn');btn.classList.add('recording');btn.disabled=true;
   const ac=new AudioContext(),an=ac.createAnalyser();ac.createMediaStreamSource(stream).connect(an);const buf=new Float32Array(an.fftSize);
   const rec=new MediaRecorder(stream),chunks=[];rec.ondataavailable=e=>chunks.push(e.data);
-  let left=5;$('recLabel').textContent='Aaa … 5';rec.start();
+  let left=6;$('recLabel').textContent='Aaa … 6';rec.start();
   const meter=setInterval(()=>{an.getFloatTimeDomainData(buf);let e=0;for(const v of buf)e+=v*v;$('lvl').style.width=Math.min(100,Math.sqrt(e/buf.length)*400)+'%'},60);
   const tick=setInterval(()=>{left--;$('recLabel').textContent=left>0?'Aaa … '+left:'Fertig';if(left<=0){clearInterval(tick);rec.stop()}},1000);
   rec.onstop=()=>{clearInterval(meter);$('lvl').style.width='0';stream.getTracks().forEach(t=>t.stop());ac.close();recording=false;btn.classList.remove('recording');btn.disabled=false;$('recLabel').textContent='Aufnehmen';handleBlob(new Blob(chunks,{type:rec.mimeType}))};
@@ -250,12 +223,12 @@ function sample(){let s=7;const rnd=()=>(s=s*16807%2147483647)/2147483647;const 
     out.push({id:'s'+d+h,t,cpps:+(11.2+trend+base+rnd()*1.6).toFixed(2),hnr:+(13.5+trend*1.1+base*1.2+rnd()*2).toFixed(2),f0:Math.round(118+rnd()*12),sample:true})}return out}
 
 /* ---------- charts ---------- */
-function chart(el,list,key,color){
+function chart(el,list,key,color,ref){
   const draw=()=>{const W=el.clientWidth,H=el.clientHeight,L=40,R=58,T=14,B=28;
     if(!list.length){el.innerHTML='';return}
     const t0=range?Date.now()-range*864e5:Math.min(...list.map(m=>m.t)),t1=Date.now();
     const pts=list.filter(m=>m.t>=t0);if(!pts.length){el.innerHTML=`<svg><text x="${W/2}" y="${H/2}" text-anchor="middle">Keine Messungen in diesem Zeitraum</text></svg>`;return}
-    let lo=Math.min(...pts.map(m=>m[key])),hi=Math.max(...pts.map(m=>m[key]));const pd=Math.max(1,(hi-lo)*0.15);lo=Math.floor(lo-pd);hi=Math.ceil(hi+pd);
+    let lo=Math.min(...pts.map(m=>m[key])),hi=Math.max(...pts.map(m=>m[key]));if(ref){lo=Math.min(lo,ref);hi=Math.max(hi,ref)}const pd=Math.max(1,(hi-lo)*0.15);lo=Math.floor(lo-pd);hi=Math.ceil(hi+pd);
     const X=t=>L+(t-t0)/(t1-t0||1)*(W-L-R),Y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
     const step=Math.max(1,Math.ceil((hi-lo)/4));let g='';
     for(let v=lo;v<=hi;v+=step)g+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-8}" y="${Y(v)+4}" text-anchor="end">${v}</text>`;
@@ -265,22 +238,23 @@ function chart(el,list,key,color){
     const path=avg.map(([k,v],i)=>(i?'L':'M')+X(k).toFixed(1)+' '+Y(v).toFixed(1)).join('');
     const dots=pts.map(m=>`<circle cx="${X(m.t).toFixed(1)}" cy="${Y(m[key]).toFixed(1)}" r="3" fill="${color}" opacity=".35"/>`).join('');
     const last=pts[pts.length-1];
-    el.innerHTML=`<svg role="img" aria-label="Verlauf ${key}">${g}${dots}<path d="${path}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/><circle cx="${X(last.t)}" cy="${Y(last[key])}" r="5.5" fill="${color}"/><text x="${X(last.t)+9}" y="${Y(last[key])+5}" style="fill:${color};font-weight:600">${fmt(last[key])}</text></svg>`};
+    const refLine=ref?`<line x1="${L}" x2="${W-R}" y1="${Y(ref)}" y2="${Y(ref)}" stroke="${color}" stroke-dasharray="5 5" opacity=".75"/><text x="${L+6}" y="${Y(ref)-7}" style="fill:${color}">Studien-Grenzwert ${fmt(ref,2)} dB</text>`:'';
+    el.innerHTML=`<svg role="img" aria-label="Verlauf ${key}">${g}${refLine}${dots}<path d="${path}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/><circle cx="${X(last.t)}" cy="${Y(last[key])}" r="5.5" fill="${color}"/><text x="${X(last.t)+9}" y="${Y(last[key])+5}" style="fill:${color};font-weight:600">${fmt(last[key])}</text></svg>`};
   (el._ro??=new ResizeObserver(()=>el._draw()));el._draw=draw;el._ro.observe(el);draw();
 }
 document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{range=+b.dataset.r;document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
 
 /* ---------- render ---------- */
 function render(){
-  const real=Object.values(data).sort((a,b)=>a.t-b.t),list=real.length?real:sample();
+  const allM=Object.values(data).sort((a,b)=>a.t-b.t),real=allM.filter(m=>m.algo),list=real.length?real:sample();
   $('sampleNote').hidden=!!real.length;
-  chart($('figC'),list,'cpps','var(--pink)');chart($('figH'),list,'hnr','var(--teal)');
+  chart($('figC'),list,'cpps','var(--pink)',14.45);chart($('figH'),list,'hnr','var(--teal)');
   renderSlots(real);
   const last=list[list.length-1],prev=list.filter(m=>m!==last&&m.t>last.t-7*864e5);
   const delta=k=>{if(!prev.length)return'';const a=prev.reduce((s,m)=>s+m[k],0)/prev.length,d=last[k]-a;return`<div class="d ${d>=0?'up':'down'}">${d>=0?'▲':'▼'} ${fmt(Math.abs(d))} zum 7-Tage-Schnitt</div>`};
   const when=new Date(last.t);
   $('latest').innerHTML=`<div><div class="k">CPPS</div><div class="v" style="color:var(--pink)">${fmt(last.cpps)}<small>dB</small></div>${delta('cpps')}</div><div><div class="k">HNR</div><div class="v" style="color:var(--teal)">${fmt(last.hnr)}<small>dB</small></div>${delta('hnr')}</div><div><div class="k">Grundton</div><div class="v">${esc(last.f0)}<small>Hz</small></div><div class="d k">${last.sample?'Beispiel':'Letzte: '+pad(when.getHours())+':'+pad(when.getMinutes())}</div></div>`;
-  $('tbody').innerHTML=real.length?[...real].reverse().map(m=>{const d=new Date(m.t);return`<tr><td>${d.getDate()}.${d.getMonth()+1}. ${pad(d.getHours())}:${pad(d.getMinutes())}</td><td>${esc(slotOf(m.t))}</td><td class="n">${fmt(m.cpps)}</td><td class="n">${fmt(m.hnr)}</td><td class="n">${esc(m.f0)}</td><td><button class="x" type="button" data-rm="${esc(m.id)}" aria-label="Messung löschen">×</button></td></tr>`}).join(''):'<tr><td colspan="6" class="k">Noch keine eigenen Messungen.</td></tr>';
+  $('tbody').innerHTML=allM.length?[...allM].reverse().map(m=>{const d=new Date(m.t);return`<tr><td>${d.getDate()}.${d.getMonth()+1}. ${pad(d.getHours())}:${pad(d.getMinutes())}</td><td>${m.algo?esc(slotOf(m.t)):'alte Methode'}</td><td class="n">${fmt(m.cpps)}</td><td class="n">${fmt(m.hnr)}</td><td class="n">${esc(m.f0)}</td><td><button class="x" type="button" data-rm="${esc(m.id)}" aria-label="Messung löschen">×</button></td></tr>`}).join(''):'<tr><td colspan="6" class="k">Noch keine eigenen Messungen.</td></tr>';
   $('syncBox').checked=!!settings.sync;
 }
 let pendingRm=null;
